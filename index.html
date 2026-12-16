@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AIカメラマン</title>
-<meta name="claude:search" content="イベント会場でPCのWebカメラを使い、AIが笑顔・目線・ピント・動きを見てベストな瞬間に自動でシャッターを切るカメラマンアプリ。笑顔のアップ、集合写真のカウントダウン、盛り上がりの瞬間、会場の雰囲気のインターバル撮影を行い、音声で被写体に声をかける。PCのWebカメラとiPhone(連係カメラ)を切り替えられる。暗い画面のビューファインダーと撮影ギャラリーで構成された自動撮影ツール、フォトブース風アプリ。">
+<meta name="claude:search" content="イベント会場でPCのWebカメラを使い、AIが笑顔・目線・ピント・動きを見てベストな瞬間に自動でシャッターを切り、盛り上がりは動画でも録画するカメラマンアプリ。笑顔のアップ、集合写真のカウントダウン、盛り上がりの瞬間、会場の雰囲気のインターバル撮影を行い、音声で被写体に声をかける。PCのWebカメラのほか、QRコードでiPhoneをワイヤレスカメラとしてつなぎ、PC画面で撮影できる。暗い画面のビューファインダーと撮影ギャラリーで構成された自動撮影ツール、フォトブース風アプリ。">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
@@ -36,6 +36,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
 #vid{object-fit:fill}
 #stage.mir #vid{transform:scaleX(-1)}
 #cd{position:absolute;inset:0;display:none;place-items:center;font-size:clamp(90px,18vw,200px);font-weight:900;color:#fff;text-shadow:0 4px 30px #000a}
+#recT{position:absolute;left:12px;top:12px;padding:4px 10px;border-radius:8px;background:#000a;color:#fff;font-weight:700;font-size:15px}
+#recT::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--acc);margin-right:6px;animation:blink 1s infinite}
+#rec.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
 #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .35s}
 #msg{position:absolute;left:12px;right:12px;bottom:12px;padding:8px 12px;border-radius:10px;background:#000a;font-weight:700;font-size:15px}
 #empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;background:radial-gradient(circle at 50% 40%,#26282e,#0c0c0e)}
@@ -51,6 +54,19 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{border:0;border-radius:0;background:var(--panel)}
 .seg button[aria-pressed=true]{background:var(--sup);color:#0b2a26;font-weight:700}
+#remote{margin-top:12px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:10px;padding:16px;font-size:14px}
+#remote[hidden]{display:none}
+#remote b{font-size:16px}#remote ol{margin:6px 0;padding-left:1.3em}
+#qr{background:#fff;padding:10px;border-radius:8px;width:max-content;height:max-content}
+#qrUrl{overflow-wrap:anywhere;font-size:13px}
+@media(max-width:600px){#remote{grid-template-columns:minmax(0,1fr)}}
+body.sender>header,body.sender>main,body.sender>#gal{display:none}
+#sender{display:none;min-height:100vh;flex-direction:column;background:#000;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+body.sender #sender{display:flex}
+#sv{flex:1;width:100%;min-height:0;object-fit:contain;background:#000}
+#sender .sb{padding:16px;display:grid;gap:10px}
+#sStat{font-size:18px}
+#sStat.ok{color:var(--sup)}
 #iphelp{margin-top:12px;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--sup);border-radius:10px;padding:12px 16px;font-size:14px}
 #iphelp b{display:block;font-size:15px;margin-bottom:4px}
 #iphelp ol{margin:6px 0 0;padding-left:1.3em}
@@ -58,20 +74,26 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
 <section>
  <div id="stage" class="mir">
   <video id="vid" playsinline muted></video><canvas id="ov"></canvas>
-  <div id="flash"></div><div id="cd"></div>
+  <div id="flash"></div><div id="cd"></div><div id="recT" hidden></div>
   <div id="msg" hidden></div>
   <div id="empty"><div><b>カメラを起動してください</b><p id="emptyP">PCのWebカメラで撮影します。顔認識モデルは初回に読み込みます。</p>
-   <div class="row"><button class="pri" id="start">カメラを起動</button><label><input type="file" id="vf" accept="video/*" hidden><span class="lab" style="text-decoration:underline;cursor:pointer">動画ファイルで試す</span></label></div></div></div>
+   <div class="row"><button class="pri" id="start">カメラを起動</button><button id="startIP">iPhoneカメラでつなぐ</button><label><input type="file" id="vf" accept="video/*" hidden><span class="lab" style="text-decoration:underline;cursor:pointer">動画ファイルで試す</span></label></div></div></div>
  </div>
  <div class="row" id="bar">
   <button id="shoot" title="手動シャッター(スペースキー)" aria-label="手動シャッター" disabled></button>
   <button id="auto" class="pri" disabled>自動撮影を開始</button>
+  <button id="rec" disabled>録画</button>
+  <label class="lab"><input type="checkbox" id="recAud" checked> 音声も録音</label>
   <div class="seg" role="group" aria-label="カメラ切り替え"><button id="cPC" aria-pressed="true">PCカメラ</button><button id="cIP" aria-pressed="false">iPhone</button></div>
   <select id="dev" aria-label="カメラ"><option value="">カメラ</option></select>
   <label class="lab"><input type="checkbox" id="mir" checked> 鏡像表示</label>
   <label class="lab"><input type="checkbox" id="voice" checked> 声かけ</label>
   <span class="lab" id="ml">顔認識: 準備中</span>
  </div>
+ <div id="remote" hidden><div id="qr"></div><div><b>iPhoneをワイヤレスカメラにする</b>
+  <ol><li>iPhoneの標準カメラでこのQRコードを読み取り、Safariで開く</li><li>iPhoneで「カメラを開始してPCにつなぐ」を押す</li><li>映像がこの画面に出たら、撮影・保存はすべてPC側で行えます</li></ol>
+  <p class="lab" id="rStat">準備中…</p><p class="lab" id="qrUrl"></p>
+  <div class="row"><button id="useCont">Macの連係カメラを使う</button><button id="rClose">閉じる</button></div></div></div>
  <div id="iphelp" hidden><b>iPhoneが見つかりませんでした</b>Macの「連係カメラ」を使うと、iPhoneをWebカメラとして選べます。
   <ol><li>MacとiPhoneを同じApple IDでサインインし、Wi-FiとBluetoothをオン</li><li>iPhoneをロックして横向きにし、Macの近くに固定(スタンド推奨)</li><li>Chromeでこのページを開き直し、もう一度「iPhone」を押す</li></ol>
   <span class="lab">Windowsの場合は Camo などのiPhoneをWebカメラ化するアプリを入れると、カメラ一覧から選べます。</span></div>
@@ -103,6 +125,7 @@ aside{display:grid;gap:16px;align-content:start}
   <label for="cool">連続撮影の間隔(秒)</label><input type="number" id="cool" min="2" max="120" value="8">
   <label for="minp">集合写真の最少人数</label><input type="number" id="minp" min="2" max="10" value="3">
   <label for="intv">雰囲気の記録間隔(秒)</label><input type="number" id="intv" min="10" max="600" value="60">
+  <label for="clipLen">盛り上がり動画の長さ(秒)</label><input type="number" id="clipLen" min="3" max="60" value="10">
  </div></div>
 </aside>
 </main>
@@ -124,16 +147,21 @@ aside{display:grid;gap:16px;align-content:start}
 .ph .fav[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
 #none{color:var(--mute);padding:30px 0}
 #big{position:fixed;inset:0;background:#000e;display:none;place-items:center;padding:16px;z-index:9}
-#big img{max-width:100%;max-height:100%;border-radius:8px}
+#big img,#big video{max-width:100%;max-height:100%;border-radius:8px}
+.ph video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;cursor:zoom-in}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:700;opacity:0;transition:opacity .3s;pointer-events:none;z-index:10}
 </style>
+<section id="sender"><video id="sv" playsinline muted autoplay></video>
+ <div class="sb"><b id="sStat">AIカメラマンのカメラとして使います</b>
+  <div class="row"><button class="pri" id="sStart">カメラを開始してPCにつなぐ</button><button id="sFlip">前面/背面を切替</button></div>
+  <p class="lab" style="margin:0">撮影の判断と写真の保存はPC側で行います。画面を消さず、充電しながら横向きに固定して使ってください。</p></div></section>
 <section id="gal">
  <div id="galHead"><h2 id="galT">撮影した写真 0枚</h2>
   <div class="row fl" id="fl"></div>
   <div class="row"><button id="saveBest">ベスト10を保存</button><button id="saveAll">すべて保存</button><button id="clear">全削除</button></div></div>
  <div id="grid"></div><div id="none">まだ写真はありません。自動撮影を開始するか、白いシャッターボタン/スペースキーで撮影できます。</div>
 </section>
-<div id="big"><img id="bigImg" alt="拡大写真"></div><div id="toast"></div>
+<div id="big"><img id="bigImg" alt="拡大写真"><video id="bigVid" controls playsinline hidden></video></div><div id="toast"></div>
 
 <script>
 {
@@ -143,8 +171,9 @@ const SHOTS=[
  {id:'smile',name:'笑顔のアップ',desc:'1〜3人の笑顔を大きく',on:true},
  {id:'group',name:'集合写真',desc:'人数がそろうと声をかけてカウントダウン',on:true},
  {id:'action',name:'盛り上がり',desc:'乾杯・拍手など動きのある瞬間',on:true},
- {id:'scene',name:'会場の雰囲気',desc:'一定間隔でいちばんクリアな画を記録',on:true}];
-const NAME=Object.fromEntries(SHOTS.map(s=>[s.id,s.name]));NAME.manual='手動';
+ {id:'scene',name:'会場の雰囲気',desc:'一定間隔でいちばんクリアな画を記録',on:true},
+ {id:'clip',name:'盛り上がり動画',desc:'動きの大きい場面を短い動画で自動録画',on:true}];
+const NAME=Object.fromEntries(SHOTS.map(s=>[s.id,s.name]));NAME.manual='手動';NAME.rec='手動録画';
 const S={src:null,fm:null,ml:'wait',faces:[],busy:false,running:false,last:0,lastScene:0,prev:null,m:{},sc:{},photos:[],said:{},noFace:0,lowSmile:0,base:0,filter:'all',sending:false};
 const v=$('vid'),ov=$('ov'),ctx=ov.getContext('2d'),sm=document.createElement('canvas'),sctx=sm.getContext('2d',{willReadFrequently:true});
 
@@ -155,7 +184,7 @@ $('shots').addEventListener('change',e=>{const s=SHOTS.find(x=>x.id===e.target.d
 const MET=[['faces','人数'],['smile','笑顔'],['eyes','目線'],['sharp','ピント'],['light','明るさ'],['motion','動き'],['best','総合']];
 $('meters').innerHTML=MET.map(([k,l])=>`<div class="m ${k==='best'?'big':''}"><b>${l}</b><div><span id="b_${k}"></span></div><output id="o_${k}">-</output></div>`).join('');
 function setMeter(k,val,txt){$('b_'+k).style.width=Math.round(clamp(val)*100)+'%';$('o_'+k).textContent=txt??Math.round(clamp(val)*100)}
-$('fl').innerHTML=[['all','すべて'],['fav','お気に入り'],...SHOTS.map(s=>[s.id,s.name]),['manual','手動']].map(([k,l])=>`<button data-f="${k}" aria-pressed="${k==='all'}">${l}</button>`).join('');
+$('fl').innerHTML=[['all','すべて'],['fav','お気に入り'],['video','動画'],...SHOTS.map(s=>[s.id,s.name]),['manual','手動'],['rec','手動録画']].map(([k,l])=>`<button data-f="${k}" aria-pressed="${k==='all'}">${l}</button>`).join('');
 $('fl').addEventListener('click',e=>{const k=e.target.dataset.f;if(!k)return;S.filter=k;[...$('fl').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===k));renderGal()});
 function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(e._t);e._t=setTimeout(()=>e.style.opacity=0,2200)}
 function status(t,on){$('chipT').textContent=t;$('chip').classList.toggle('on',!!on)}
@@ -179,8 +208,8 @@ const DB={db:null,
 /* ---- downloads ---- */
 let DL=null;(async()=>{try{DL=await window.claude?.use?.('downloads')}catch{DL=null}})();
 const pad=n=>String(n).padStart(2,'0');
-function fname(p){const d=new Date(p.t);return `event_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${p.type}.jpg`}
-const toFile=p=>new File([p.blob],fname(p),{type:'image/jpeg'});
+function fname(p){const d=new Date(p.t);return `event_${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${p.type}.${p.ext||'jpg'}`}
+const toFile=p=>new File([p.blob],fname(p),{type:p.blob.type||'image/jpeg'});
 async function shareFiles(list){const files=list.map(toFile);if(!(navigator.canShare?.({files})))return null;
  try{await navigator.share({files});return true}catch(e){return e?.name==='AbortError'?false:null}}
 async function save(p){const name=fname(p);
@@ -196,14 +225,14 @@ $('clear').onclick=()=>{if($('clear').dataset.c!=='1'){$('clear').dataset.c='1';
  S.photos.forEach(p=>{URL.revokeObjectURL(p.url);DB.del(p.id)});S.photos=[];$('clear').dataset.c='';$('clear').textContent='全削除';renderGal()};
 
 /* ---- gallery ---- */
-function renderGal(){const list=S.photos.filter(p=>S.filter==='all'||(S.filter==='fav'?p.fav:p.type===S.filter));
- $('galT').textContent=`撮影した写真 ${S.photos.length}枚`;$('none').style.display=list.length?'none':'block';
- $('grid').innerHTML=list.map(p=>{const d=new Date(p.t);return `<div class="ph" data-id="${p.id}"><img src="${p.url}" alt="${NAME[p.type]}の写真" loading="lazy"><div class="i"><span class="t">${NAME[p.type]}</span><span class="s">${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} · 評価${Math.round(p.score*100)}</span></div><div class="a"><button class="fav" aria-pressed="${!!p.fav}" data-a="fav">お気に入り</button><button data-a="save">保存</button><button data-a="del">削除</button></div></div>`}).join('');
+function renderGal(){const list=S.photos.filter(p=>S.filter==='all'||(S.filter==='fav'?p.fav:S.filter==='video'?p.kind==='video':p.type===S.filter));
+ $('galT').textContent=`撮影した写真・動画 ${S.photos.length}件`;$('none').style.display=list.length?'none':'block';
+ $('grid').innerHTML=list.map(p=>{const d=new Date(p.t);return `<div class="ph" data-id="${p.id}">${p.kind==='video'?`<video src="${p.url}#t=0.1" preload="metadata" muted playsinline></video>`:`<img src="${p.url}" alt="${NAME[p.type]}の写真" loading="lazy">`}<div class="i"><span class="t">${NAME[p.type]}${p.kind==='video'?` · 動画${Math.round(p.dur||0)}秒`:''}</span><span class="s">${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} · 評価${Math.round(p.score*100)}</span></div><div class="a"><button class="fav" aria-pressed="${!!p.fav}" data-a="fav">お気に入り</button><button data-a="save">保存</button><button data-a="del">削除</button></div></div>`}).join('');
  renderShots()}
 $('grid').addEventListener('click',e=>{const el=e.target.closest('.ph');if(!el)return;const p=S.photos.find(x=>x.id===el.dataset.id);if(!p)return;
- if(e.target.tagName==='IMG'){$('bigImg').src=p.url;$('big').style.display='grid';return}
+ if(e.target.tagName==='IMG'||e.target.tagName==='VIDEO'){const vid=p.kind==='video';$('bigImg').hidden=vid;$('bigVid').hidden=!vid;if(vid){$('bigVid').src=p.url;$('bigVid').play().catch(()=>{})}else $('bigImg').src=p.url;$('big').style.display='grid';return}
  const a=e.target.dataset.a;if(a==='fav'){p.fav=!p.fav;DB.put(p);renderGal()}else if(a==='save')save(p);else if(a==='del'){URL.revokeObjectURL(p.url);DB.del(p.id);S.photos=S.photos.filter(x=>x!==p);renderGal()}});
-$('big').onclick=()=>$('big').style.display='none';
+$('big').onclick=e=>{if(e.target.id==='bigVid')return;$('bigVid').pause();$('big').style.display='none'};
 function addPhoto(p){p.id=p.t+'_'+Math.random().toString(36).slice(2,7);p.url=URL.createObjectURL(p.blob);p.fav=false;S.photos.unshift(p);DB.put(p);renderGal()}
 
 /* ---- image analysis ---- */
@@ -225,7 +254,7 @@ function scores(m){const f=S.faces,n=f.length,img=m.sharp*.6+m.light*.4,cnt={};S
  const r={smile:n&&n<=3?.4*smile+.2*eyes+.2*clamp((big-.1)/.15)+.2*img:0,
   group:n>=minp?(.3*eyes+.25*smile+.25*inF+.2*img)*(m.motion<.3?1:.7):0,
   action:S.ml==='ok'?clamp(m.motion*2)*.5+img*.3+(n?.2:0):clamp(m.motion*2)*.6+img*.4,
-  scene:img};
+  scene:img};r.clip=r.action;
  for(const k in r)r[k]*=1/(1+.04*(cnt[k]||0));
  S.agg={n,smile,eyes};return r}
 
@@ -239,9 +268,10 @@ function draw(){const W=ov.width=ov.clientWidth*devicePixelRatio,H=ov.height=ov.
 /* ---- capture ---- */
 function grab(){const c=document.createElement('canvas');c.width=v.videoWidth;c.height=v.videoHeight;c.getContext('2d').drawImage(v,0,0);return c}
 async function shoot(type,burst=5){if(S.busy||!v.videoWidth)return;S.busy=true;
+ const hiP=S.src==='remote'?remoteSnap():null;if(hiP)burst=Math.min(burst,2);
  let best=null;for(let i=0;i<burst;i++){const c=grab(),sh=sharpness(gray(c,160)),base=type==='manual'?0:(scores(S.m)[type]||0),sc=base*.7+sh*.3;if(!best||sc>best.sc)best={c,sc:type==='manual'?sh:sc};if(i<burst-1)await sleep(130)}
  $('flash').style.transition='none';$('flash').style.opacity=.85;requestAnimationFrame(()=>{$('flash').style.transition='';$('flash').style.opacity=0});shutterSound();
- const blob=await new Promise(r=>best.c.toBlob(r,'image/jpeg',.92));if(blob)addPhoto({blob,type,score:clamp(best.sc),t:Date.now(),w:best.c.width,h:best.c.height});
+ let blob=hiP?await hiP:null;if(!blob)blob=await new Promise(r=>best.c.toBlob(r,'image/jpeg',.92));if(blob)addPhoto({blob,type,score:clamp(best.sc),t:Date.now(),w:best.c.width,h:best.c.height});
  S.last=Date.now();if(type==='scene')S.lastScene=Date.now();S.busy=false}
 async function groupShot(){S.busy=true;say('集合写真いきます!こちらを見てください。','group',0);await sleep(1800);
  for(const n of[3,2,1]){$('cd').style.display='grid';$('cd').textContent=n;beep(660);if($('voice').checked)try{speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(String(n)),{lang:'ja-JP'}))}catch{}await sleep(900)}
@@ -251,7 +281,7 @@ async function groupShot(){S.busy=true;say('集合写真いきます!こちら�
 function tick(){if(!S.src||v.readyState<2)return;
  const m=analyze(),r=scores(m);S.sc=r;
  if(S.fm&&!S.sending){S.sending=true;S.fm.send({image:v}).catch(()=>{S.ml='off';S.fm=null;setML()}).finally(()=>S.sending=false)}
- draw();const n=S.faces.length,act=SHOTS.filter(s=>s.on&&s.id!=='scene');
+ draw();const n=S.faces.length,act=SHOTS.filter(s=>s.on&&s.id!=='scene'&&s.id!=='clip');
  const top=act.reduce((a,s)=>r[s.id]>(a?r[a.id]:-1)?s:a,null),best=top?r[top.id]:0;
  setMeter('faces',n/6,S.ml==='ok'?n+'人':'-');setMeter('smile',S.agg.smile);setMeter('eyes',S.agg.eyes);setMeter('sharp',m.sharp);setMeter('light',m.light);setMeter('motion',m.motion);setMeter('best',best);
  if(!S.running){$('msg').hidden=true;return}
@@ -262,6 +292,7 @@ function tick(){if(!S.src||v.readyState<2)return;
  else if(n&&S.faces.some(f=>f.inFrame<.3))say('顔が端に寄っています。もう少し中央へどうぞ。','edge',12000);
  else if(n&&n<=3&&S.agg.smile<.35&&SHOTS[0].on){if(++S.lowSmile>40){S.lowSmile=0;say('いい笑顔、くださーい!','smile',15000)}else{$('msg').hidden=false;$('msg').textContent='いい表情を待っています…'}}
  else{S.lowSmile=0;$('msg').hidden=false;$('msg').textContent=top?`狙い: ${top.name}(評価${Math.round(best*100)} / 基準${Math.round(th*100)})`:'撮影リストを選んでください'}
+ if(SHOTS[4].on&&!REC.mr&&r.clip>=th&&m.motion>.25&&now-REC.lastAuto>Math.max(cool*3,30000)){REC.lastAuto=now;REC.score=r.clip;recStart('clip',+$('clipLen').value||10)}
  if(S.busy)return;
  const scene=SHOTS[3].on,iv=($('intv').value||60)*1000;
  if(scene&&now-S.lastScene>iv&&m.sharp>.3){shoot('scene',4);return}
@@ -281,10 +312,10 @@ const MOBILE=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.m
 if(MOBILE){$('cPC').textContent='前面カメラ';$('cIP').textContent='背面カメラ';$('dev').hidden=true}
 function fitStage(){if(v.videoWidth){const r=v.videoWidth+'/'+v.videoHeight;if($('stage').style.aspectRatio!==r)$('stage').style.aspectRatio=r}}
 function ready(){v.onloadedmetadata=fitStage;v.onresize=fitStage;fitStage();
- $('empty').style.display='none';$('shoot').disabled=false;$('auto').disabled=false;loadML()}
+ $('empty').style.display='none';$('shoot').disabled=false;$('auto').disabled=false;$('rec').disabled=false;loadML()}
 async function listDevices(){try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');const cur=S.stream?.getVideoTracks()[0]?.getSettings().deviceId;
  $('dev').innerHTML=ds.map((d,i)=>`<option value="${d.deviceId}" ${d.deviceId===cur?'selected':''}>${(d.label||'カメラ '+(i+1)).replace(/[<>&"]/g,'')}</option>`).join('')}catch{}}
-async function startCam(id,ip){initAudio();
+async function startCam(id,ip){initAudio();recStop();
  if(!navigator.mediaDevices?.getUserMedia){noCam();return}
  try{S.stream?.getTracks().forEach(t=>t.stop());S.prev=null;S.faces=[];
  const vc=MOBILE?{facingMode:{ideal:ip?'environment':'user'},width:{ideal:1920},height:{ideal:1080}}:{...(id?{deviceId:{exact:id}}:{}),width:{ideal:1920},height:{ideal:1080}};
@@ -306,9 +337,12 @@ async function useKind(ip){initAudio();$('iphelp').hidden=true;
  const d=ds.find(x=>ip?isIP(x):!isIP(x));
  if(!d){if(ip){$('iphelp').hidden=false;toast('iPhoneカメラが見つかりません')}markSeg(false);return}
  await startCam(d.deviceId,ip)}
-$('cPC').onclick=()=>useKind(false);
-$('cIP').onclick=()=>useKind(true);
-$('start').onclick=async()=>{let ip=false;try{ip=localStorage.getItem('aicam-src')==='iphone'}catch{}if(ip)await useKind(true);else await startCam(null,false)};
+$('cPC').onclick=()=>{closeRemote();useKind(false)};
+$('cIP').onclick=()=>MOBILE?useKind(true):openRemote();
+$('startIP').onclick=()=>openRemote();
+$('useCont').onclick=()=>{$('remote').hidden=true;useKind(true)};
+$('rClose').onclick=()=>{$('remote').hidden=true};
+$('start').onclick=async()=>{let ip=false;try{ip=localStorage.getItem('aicam-src')==='iphone'}catch{}if(ip&&!MOBILE)openRemote();else if(ip)await useKind(true);else await startCam(null,false)};
 $('dev').onchange=()=>startCam($('dev').value);
 $('vf').onchange=e=>{const f=e.target.files[0];if(!f)return;initAudio();S.stream?.getTracks().forEach(t=>t.stop());v.srcObject=null;v.src=URL.createObjectURL(f);v.loop=true;v.muted=true;v.play();S.src='file';$('mir').checked=false;$('stage').classList.remove('mir');ready()};
 $('mir').onchange=()=>$('stage').classList.toggle('mir',$('mir').checked);
@@ -317,9 +351,90 @@ $('auto').onclick=()=>{initAudio();S.running=!S.running;$('auto').textContent=S.
  if(S.running){S.last=Date.now()-5000;S.lastScene=Date.now();say('カメラマン、撮影を始めます。','hello',0)}else{try{speechSynthesis.cancel()}catch{}$('msg').hidden=true}};
 addEventListener('keydown',e=>{if(e.code==='Space'&&S.src&&!/INPUT|SELECT|BUTTON/.test(e.target.tagName)){e.preventDefault();shoot('manual',3)}});
 
+/* ---- video recording ---- */
+const REC={mr:null,chunks:[],start:0,lastAuto:0,timer:null,tick:null,mic:null,score:0};
+function recMime(){for(const t of['video/mp4;codecs=avc1,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'])try{if(window.MediaRecorder?.isTypeSupported(t))return t}catch{}return ''}
+function recUI(){const on=!!REC.mr,sec=on?Math.floor((Date.now()-REC.start)/1000):0,tt=`${pad(Math.floor(sec/60))}:${pad(sec%60)}`;
+ $('rec').classList.toggle('on',on);$('rec').textContent=on?`録画停止 ${tt}`:'録画';$('recT').hidden=!on;$('recT').textContent=(REC.kind==='clip'?'自動録画 ':'REC ')+tt;
+ if(on)status('録画中',true);else status(S.running?'自動撮影中':'待機中',S.running)}
+async function recStart(kind,dur){if(REC.mr||!S.src)return;
+ if(!window.MediaRecorder){toast('このブラウザは録画に対応していません');return}
+ const src=v.srcObject||(v.captureStream?v.captureStream():null);if(!src){toast('この映像は録画できません');return}
+ const tracks=[...src.getVideoTracks()];
+ if($('recAud').checked){let a=src.getAudioTracks();
+  if(!a.length&&S.src==='cam'){try{REC.mic=REC.mic||await navigator.mediaDevices.getUserMedia({audio:true});a=REC.mic.getAudioTracks()}catch{toast('マイクを使えないため音声なしで録画します')}}
+  tracks.push(...a)}
+ const mime=recMime();let mr;
+ try{mr=new MediaRecorder(new MediaStream(tracks),mime?{mimeType:mime,videoBitsPerSecond:8e6}:{})}catch{toast('録画を開始できませんでした');return}
+ REC.mr=mr;REC.chunks=[];REC.kind=kind;REC.start=Date.now();if(kind!=='clip')REC.score=0;
+ mr.ondataavailable=e=>{if(e.data&&e.data.size)REC.chunks.push(e.data)};
+ mr.onstop=()=>{const type=(mr.mimeType||mime||'video/webm').split(';')[0],blob=new Blob(REC.chunks,{type}),dur=(Date.now()-REC.start)/1000;
+  REC.mr=null;clearTimeout(REC.timer);clearInterval(REC.tick);recUI();
+  if(blob.size)addPhoto({blob,type:kind,kind:'video',score:clamp(REC.score||.5),t:REC.start,dur,ext:type.includes('mp4')?'mp4':'webm'});toast('動画を保存しました('+Math.round(dur)+'秒)')};
+ mr.start(1000);REC.tick=setInterval(recUI,500);recUI();if(kind==='clip')say('いい盛り上がり!動画で残します。','clipsay',20000);
+ if(dur)REC.timer=setTimeout(recStop,dur*1000)}
+function recStop(){try{if(REC.mr&&REC.mr.state!=='inactive')REC.mr.stop()}catch{}}
+$('rec').onclick=()=>{initAudio();REC.mr?recStop():recStart('rec',0)};
+
+/* ---- iPhone as wireless camera (WebRTC via PeerJS) ---- */
+const PJ='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',QRJ='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+function loadJS(u){return new Promise((res,rej)=>{if(document.querySelector(`script[src="${u}"]`)&&(u===PJ?window.Peer:window.QRCode))return res();const x=document.createElement('script');x.src=u;x.onload=res;x.onerror=rej;document.head.append(x)})}
+const R={peer:null,call:null,conn:null,pending:null};
+async function openRemote(){initAudio();$('remote').hidden=false;$('iphelp').hidden=true;
+ if(MOBILE){$('rStat').textContent='このモードはPCで開いてください';return}
+ try{await loadJS(PJ);await loadJS(QRJ)}catch{$('rStat').textContent='接続ライブラリを読み込めませんでした(ネット接続を確認してください)';return}
+ if(R.peer&&!R.peer.destroyed){if(R.peer.open)showQR();return}
+ let id=null;try{id=localStorage.getItem('aicam-peer')}catch{}
+ if(!id)id='aicam-'+Math.random().toString(36).slice(2,10);
+ $('rStat').textContent='接続サーバーに登録中…';R.peer=new window.Peer(id);
+ R.peer.on('open',pid=>{try{localStorage.setItem('aicam-peer',pid)}catch{}showQR()});
+ R.peer.on('error',e=>{if(e.type==='unavailable-id'){try{localStorage.removeItem('aicam-peer')}catch{}R.peer.destroy();R.peer=null;openRemote();return}$('rStat').textContent='接続エラー: '+e.type});
+ R.peer.on('disconnected',()=>{try{R.peer.reconnect()}catch{}});
+ R.peer.on('call',call=>{R.call?.close();R.call=call;call.answer();
+  call.on('stream',st=>useRemoteStream(st));
+  call.on('close',()=>{if(R.call===call&&S.src==='remote'){toast('iPhoneとの接続が切れました');$('msg').hidden=false;$('msg').textContent='iPhoneの再接続を待っています…'}})});
+ R.peer.on('connection',c=>{R.conn=c;c.on('data',d=>{if(d&&d.t==='snap'&&R.pending){const f=R.pending;R.pending=null;f(d.buf?new Blob([d.buf],{type:'image/jpeg'}):null)}});c.on('close',()=>{if(R.conn===c)R.conn=null})})}
+function camURL(){return location.origin+location.pathname+'?cam='+encodeURIComponent(R.peer.id)}
+function showQR(){$('qr').innerHTML='';try{new window.QRCode($('qr'),{text:camURL(),width:190,height:190,correctLevel:window.QRCode.CorrectLevel.M})}catch{}
+ $('qrUrl').textContent=camURL();$('rStat').textContent='iPhoneからの接続を待っています…'}
+function useRemoteStream(st){recStop();S.stream?.getTracks().forEach(t=>t.stop());S.stream=null;S.prev=null;S.faces=[];
+ v.srcObject=st;v.muted=true;v.volume=0;v.play().catch(()=>{});S.src='remote';$('mir').checked=false;$('stage').classList.remove('mir');markSeg(true);ready();$('remote').hidden=true;toast('iPhoneカメラに接続しました')}
+function closeRemote(){if(S.src==='remote'){R.call?.close();R.call=null;S.src=null}}
+function remoteSnap(){if(!R.conn||!R.conn.open)return Promise.resolve(null);return new Promise(res=>{R.pending=res;try{R.conn.send({t:'snap'})}catch{R.pending=null;res(null)}setTimeout(()=>{if(R.pending===res){R.pending=null;res(null)}},5000)})}
+
+/* ---- sender page on iPhone (?cam=ID) ---- */
+const CAM=new URLSearchParams(location.search).get('cam');
+if(CAM){document.body.classList.add('sender');
+ const sv=$('sv'),st=$('sStat');let facing='environment',stream=null,peer=null,call=null,conn=null,timer=null,wake=null;
+ const set=(t,ok)=>{st.textContent=t;st.classList.toggle('ok',!!ok)};
+ async function getCam(){const old=stream;const vc={facingMode:{ideal:facing},width:{ideal:1920},height:{ideal:1080}};try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false},video:vc})}catch{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:vc})}
+  sv.srcObject=stream;await sv.play().catch(()=>{});old?.getTracks().forEach(t=>t.stop());
+  const tr=stream.getVideoTracks()[0];try{tr.contentHint='detail'}catch{}
+  const at=stream.getAudioTracks()[0];call?.peerConnection?.getSenders().forEach(x=>{if(x.track?.kind==='video')x.replaceTrack(tr);else if(x.track?.kind==='audio'&&at)x.replaceTrack(at)})}
+ function retry(){clearTimeout(timer);timer=setTimeout(connect,3000)}
+ function connect(){if(!peer||peer.destroyed)return;if(peer.disconnected){try{peer.reconnect()}catch{}retry();return}
+  set('PCに接続中…');call?.close();conn?.close();
+  call=peer.call(CAM,stream);conn=peer.connect(CAM,{reliable:true});
+  conn.on('open',()=>set('PCに接続しました。撮影中です',true));
+  conn.on('data',async d=>{if(d&&d.t==='snap'){try{const c=document.createElement('canvas');c.width=sv.videoWidth;c.height=sv.videoHeight;c.getContext('2d').drawImage(sv,0,0);
+   const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));conn.send({t:'snap',buf:await b.arrayBuffer()})}catch{conn.send({t:'snap',buf:null})}}});
+  conn.on('close',()=>{set('接続が切れました。再接続します…');retry()});
+  call.on('close',()=>retry());call.on('error',()=>retry())}
+ $('sStart').onclick=async()=>{try{await getCam()}catch{set('カメラを使えません。Safariでカメラを許可してください');return}
+  try{wake=await navigator.wakeLock?.request('screen')}catch{}
+  $('sStart').textContent='再接続';
+  if(!peer){try{await loadJS(PJ)}catch{set('接続ライブラリを読み込めませんでした');return}
+   peer=new window.Peer();peer.on('open',connect);
+   peer.on('error',e=>{set(e.type==='peer-unavailable'?'PCが見つかりません。PCでQRコード画面を開いたままにしてください':'接続エラー: '+e.type);retry()});
+   peer.on('disconnected',()=>retry())}else connect()};
+ $('sFlip').onclick=async()=>{facing=facing==='environment'?'user':'environment';try{await getCam()}catch{}};
+ document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&stream){try{wake=await navigator.wakeLock?.request('screen')}catch{}}});
+}
+
 /* ---- boot ---- */
 (async()=>{await DB.open();const saved=await DB.all();saved.sort((a,b)=>b.t-a.t).forEach(p=>{if(p.blob){p.url=URL.createObjectURL(p.blob);S.photos.push(p)}});renderGal();if(saved.length)toast('前回の写真 '+saved.length+'枚を復元しました')})();
 renderShots();setML();
+if(MOBILE)$('startIP').hidden=true;
 }
 </script>
 </body></html>
