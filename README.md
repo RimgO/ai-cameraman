@@ -10,3 +10,7 @@
 GitHub Pages: https://rimgo.github.io/ai-cameraman/
 
 Created by RinK
+
+## License
+
+MIT License — 詳細は [LICENSE](LICENSE) を参照。
