@@ -36,6 +36,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
 #vid{object-fit:fill}
 #stage.mir #vid{transform:scaleX(-1)}
 #cd{position:absolute;inset:0;display:none;place-items:center;font-size:clamp(90px,18vw,200px);font-weight:900;color:#fff;text-shadow:0 4px 30px #000a}
+#connW{position:absolute;top:12px;right:12px;max-width:min(70%,420px);padding:8px 12px;border-radius:10px;background:var(--acc);color:#fff;font-weight:700;font-size:14px;line-height:1.4}
 #recT{position:absolute;left:12px;top:12px;padding:4px 10px;border-radius:8px;background:#000a;color:#fff;font-weight:700;font-size:15px}
 #recT::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--acc);margin-right:6px;animation:blink 1s infinite}
 #rec.on{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
@@ -74,7 +75,7 @@ body.sender #sender{display:flex}
 <section>
  <div id="stage" class="mir">
   <video id="vid" playsinline muted></video><canvas id="ov"></canvas>
-  <div id="flash"></div><div id="cd"></div><div id="recT" hidden></div>
+  <div id="flash"></div><div id="cd"></div><div id="recT" hidden></div><div id="connW" hidden></div>
   <div id="msg" hidden></div>
   <div id="empty"><div><b>カメラを起動してください</b><p id="emptyP">PCのWebカメラで撮影します。顔認識モデルは初回に読み込みます。</p>
    <div class="row"><button class="pri" id="start">カメラを起動</button><button id="startIP">iPhoneカメラでつなぐ</button><label><input type="file" id="vf" accept="video/*" hidden><span class="lab" style="text-decoration:underline;cursor:pointer">動画ファイルで試す</span></label></div></div></div>
@@ -154,7 +155,7 @@ aside{display:grid;gap:16px;align-content:start}
 <section id="sender"><video id="sv" playsinline muted autoplay></video>
  <div class="sb"><b id="sStat">AIカメラマンのカメラとして使います</b>
   <div class="row"><button class="pri" id="sStart">カメラを開始してPCにつなぐ</button><button id="sFlip">前面/背面を切替</button></div>
-  <p class="lab" style="margin:0">撮影の判断と写真の保存はPC側で行います。画面を消さず、充電しながら横向きに固定して使ってください。</p></div></section>
+  <p class="lab" style="margin:0">撮影の判断と保存はPC側で行います。接続を安定させるコツ: 充電しながら横向きに固定し、このページを表示したままにする(ホーム画面や他のアプリに切り替えない)。「設定 › 画面表示と明るさ › 自動ロック」を「なし」に。iPhoneとPCは同じWi-Fiに。</p></div></section>
 <section id="gal">
  <div id="galHead"><h2 id="galT">撮影した写真 0枚</h2>
   <div class="row fl" id="fl"></div>
@@ -379,56 +380,93 @@ $('rec').onclick=()=>{initAudio();REC.mr?recStop():recStart('rec',0)};
 /* ---- iPhone as wireless camera (WebRTC via PeerJS) ---- */
 const PJ='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',QRJ='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
 function loadJS(u){return new Promise((res,rej)=>{if(document.querySelector(`script[src="${u}"]`)&&(u===PJ?window.Peer:window.QRCode))return res();const x=document.createElement('script');x.src=u;x.onload=res;x.onerror=rej;document.head.append(x)})}
-const R={peer:null,call:null,conn:null,pending:null};
-async function openRemote(){initAudio();$('remote').hidden=false;$('iphelp').hidden=true;
+const R={peer:null,call:null,conn:null,pending:null,everOpen:false,beat:0,rt:null,state:''};
+const ICE={iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}]};
+function pcSignal(ms){clearTimeout(R.rt);R.rt=setTimeout(()=>{const p=R.peer;if(!p||p.destroyed){R.peer=null;openRemote(true);return}if(p.disconnected){try{p.reconnect()}catch{}pcSignal(Math.min((ms||2000)*1.5,15000))}},ms||2000)}
+async function openRemote(silent){initAudio();if(!silent){$('remote').hidden=false;$('iphelp').hidden=true}
  if(MOBILE){$('rStat').textContent='このモードはPCで開いてください';return}
  try{await loadJS(PJ);await loadJS(QRJ)}catch{$('rStat').textContent='接続ライブラリを読み込めませんでした(ネット接続を確認してください)';return}
  if(R.peer&&!R.peer.destroyed){if(R.peer.open)showQR();return}
  let id=null;try{id=localStorage.getItem('aicam-peer')}catch{}
- if(!id)id='aicam-'+Math.random().toString(36).slice(2,10);
- $('rStat').textContent='接続サーバーに登録中…';R.peer=new window.Peer(id);
- R.peer.on('open',pid=>{try{localStorage.setItem('aicam-peer',pid)}catch{}showQR()});
- R.peer.on('error',e=>{if(e.type==='unavailable-id'){try{localStorage.removeItem('aicam-peer')}catch{}R.peer.destroy();R.peer=null;openRemote();return}$('rStat').textContent='接続エラー: '+e.type});
- R.peer.on('disconnected',()=>{try{R.peer.reconnect()}catch{}});
- R.peer.on('call',call=>{R.call?.close();R.call=call;call.answer();
+ if(!id){id='aicam-'+Math.random().toString(36).slice(2,10);try{localStorage.setItem('aicam-peer',id)}catch{}}
+ $('rStat').textContent='接続サーバーに登録中…';const peer=new window.Peer(id,{config:ICE,pingInterval:4000});R.peer=peer;
+ peer.on('open',()=>{R.everOpen=true;showQR()});
+ peer.on('error',e=>{
+  if(e.type==='unavailable-id'){
+   // 同じIDがサーバーに残っている間は待って同じIDで再登録(QRコードを変えない)
+   if(R.everOpen){$('rStat').textContent='接続サーバーに再登録中…';peer.destroy();setTimeout(()=>{if(R.peer===peer){R.peer=null;openRemote(true)}},6000);return}
+   try{localStorage.removeItem('aicam-peer')}catch{}peer.destroy();R.peer=null;openRemote(silent);return}
+  if(/network|server-error|socket-error|socket-closed/.test(e.type))pcSignal(3000);
+  else $('rStat').textContent='接続エラー: '+e.type});
+ peer.on('disconnected',()=>pcSignal(1000));
+ peer.on('call',call=>{const old=R.call;R.call=call;try{old?.close()}catch{}call.answer();
   call.on('stream',st=>useRemoteStream(st));
-  call.on('close',()=>{if(R.call===call&&S.src==='remote'){toast('iPhoneとの接続が切れました');$('msg').hidden=false;$('msg').textContent='iPhoneの再接続を待っています…'}})});
- R.peer.on('connection',c=>{R.conn=c;c.on('data',d=>{if(d&&d.t==='snap'&&R.pending){const f=R.pending;R.pending=null;f(d.buf?new Blob([d.buf],{type:'image/jpeg'}):null)}});c.on('close',()=>{if(R.conn===c)R.conn=null})})}
+  call.on('close',()=>{if(R.call===call&&S.src==='remote')connWarn('iPhoneとの接続が切れました。iPhone側で自動再接続を待っています…')})});
+ peer.on('connection',c=>{const old=R.conn;R.conn=c;try{old?.close()}catch{}
+  c.on('data',d=>{if(!d)return;R.beat=Date.now();
+   if(d.t==='hb'){try{c.send({t:'hb'})}catch{}}
+   else if(d.t==='state'){R.state=d.vis;if(d.vis==='hidden')connWarn('iPhoneの画面がロックされたか、別のアプリに切り替わりました');else connWarn('')}
+   else if(d.t==='snap'&&R.pending){const f=R.pending;R.pending=null;f(d.buf?new Blob([d.buf],{type:'image/jpeg'}):null)}});
+  c.on('close',()=>{if(R.conn===c)R.conn=null})})}
+setInterval(()=>{if(S.src!=='remote'||!R.beat)return;const gap=Date.now()-R.beat;
+ if(gap>9000)connWarn(`iPhoneからの信号が${Math.round(gap/1000)}秒途絶えています(画面ロック・Wi-Fiを確認)`);else if(R.state!=='hidden'&&R.call?.open!==false)connWarn('')},2000);
+function connWarn(t){$('connW').hidden=!t;$('connW').textContent=t}
 function camURL(){return location.origin+location.pathname+'?cam='+encodeURIComponent(R.peer.id)}
 function showQR(){$('qr').innerHTML='';try{new window.QRCode($('qr'),{text:camURL(),width:190,height:190,correctLevel:window.QRCode.CorrectLevel.M})}catch{}
- $('qrUrl').textContent=camURL();$('rStat').textContent='iPhoneからの接続を待っています…'}
-function useRemoteStream(st){recStop();S.stream?.getTracks().forEach(t=>t.stop());S.stream=null;S.prev=null;S.faces=[];
- v.srcObject=st;v.muted=true;v.volume=0;v.play().catch(()=>{});S.src='remote';$('mir').checked=false;$('stage').classList.remove('mir');markSeg(true);ready();$('remote').hidden=true;toast('iPhoneカメラに接続しました')}
-function closeRemote(){if(S.src==='remote'){R.call?.close();R.call=null;S.src=null}}
+ $('qrUrl').textContent=camURL();$('rStat').textContent=S.src==='remote'?'iPhoneと接続中です':'iPhoneからの接続を待っています…'}
+function useRemoteStream(st){if(S.src==='remote'&&v.srcObject===st)return;recStop();S.stream?.getTracks().forEach(t=>t.stop());S.stream=null;S.prev=null;S.faces=[];R.beat=Date.now();
+ const first=S.src!=='remote';v.srcObject=st;v.muted=true;v.volume=0;v.play().catch(()=>{});S.src='remote';$('mir').checked=false;$('stage').classList.remove('mir');markSeg(true);ready();$('remote').hidden=true;
+ connWarn('');R.state='';toast(first?'iPhoneカメラに接続しました':'iPhoneと再接続しました')}
+function closeRemote(){connWarn('');if(S.src==='remote'){R.call?.close();R.call=null;S.src=null}}
 function remoteSnap(){if(!R.conn||!R.conn.open)return Promise.resolve(null);return new Promise(res=>{R.pending=res;try{R.conn.send({t:'snap'})}catch{R.pending=null;res(null)}setTimeout(()=>{if(R.pending===res){R.pending=null;res(null)}},5000)})}
 
 /* ---- sender page on iPhone (?cam=ID) ---- */
 const CAM=new URLSearchParams(location.search).get('cam');
 if(CAM){document.body.classList.add('sender');
- const sv=$('sv'),st=$('sStat');let facing='environment',stream=null,peer=null,call=null,conn=null,timer=null,wake=null;
+ const sv=$('sv'),st=$('sStat');
+ let facing='environment',stream=null,peer=null,call=null,conn=null,timer=null,wake=null,gen=0,alive=false,beat=0,started=false;
  const set=(t,ok)=>{st.textContent=t;st.classList.toggle('ok',!!ok)};
- async function getCam(){const old=stream;const vc={facingMode:{ideal:facing},width:{ideal:1920},height:{ideal:1080}};try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false},video:vc})}catch{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:vc})}
+ const send=m=>{try{if(conn&&conn.open)conn.send(m)}catch{}};
+ async function keepAwake(){try{if(document.visibilityState==='visible'&&navigator.wakeLock&&(!wake||wake.released)){wake=await navigator.wakeLock.request('screen');wake.addEventListener('release',()=>{wake=null})}}catch{}}
+ async function getCam(){const old=stream,vc={facingMode:{ideal:facing},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30,max:30}};
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false},video:vc})}catch{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:vc})}
   sv.srcObject=stream;await sv.play().catch(()=>{});old?.getTracks().forEach(t=>t.stop());
-  const tr=stream.getVideoTracks()[0];try{tr.contentHint='detail'}catch{}
-  const at=stream.getAudioTracks()[0];call?.peerConnection?.getSenders().forEach(x=>{if(x.track?.kind==='video')x.replaceTrack(tr);else if(x.track?.kind==='audio'&&at)x.replaceTrack(at)})}
- function retry(){clearTimeout(timer);timer=setTimeout(connect,3000)}
- function connect(){if(!peer||peer.destroyed)return;if(peer.disconnected){try{peer.reconnect()}catch{}retry();return}
-  set('PCに接続中…');call?.close();conn?.close();
-  call=peer.call(CAM,stream);conn=peer.connect(CAM,{reliable:true});
-  conn.on('open',()=>set('PCに接続しました。撮影中です',true));
-  conn.on('data',async d=>{if(d&&d.t==='snap'){try{const c=document.createElement('canvas');c.width=sv.videoWidth;c.height=sv.videoHeight;c.getContext('2d').drawImage(sv,0,0);
-   const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.92));conn.send({t:'snap',buf:await b.arrayBuffer()})}catch{conn.send({t:'snap',buf:null})}}});
-  conn.on('close',()=>{set('接続が切れました。再接続します…');retry()});
-  call.on('close',()=>retry());call.on('error',()=>retry())}
+  const vt=stream.getVideoTracks()[0],at=stream.getAudioTracks()[0];try{vt.contentHint='motion'}catch{}
+  vt.addEventListener('ended',()=>{if(document.visibilityState==='visible')recoverCam()});
+  call?.peerConnection?.getSenders().forEach(x=>{if(x.track?.kind==='video'||(!x.track&&false))x.replaceTrack(vt);else if(x.track?.kind==='audio'&&at)x.replaceTrack(at)})}
+ async function recoverCam(){try{await getCam();if(!alive)connect()}catch{set('カメラを再開できません。「再接続」を押してください')}}
+ function tune(pc){try{pc.getSenders().forEach(x=>{if(x.track?.kind!=='video')return;const p=x.getParameters();p.encodings=p.encodings&&p.encodings.length?p.encodings:[{}];p.encodings[0].maxBitrate=3500000;p.degradationPreference='maintain-framerate';x.setParameters(p).catch(()=>{})})}catch{}}
+ function schedule(ms){clearTimeout(timer);timer=setTimeout(()=>{
+  if(!peer||peer.destroyed){makePeer();return}
+  if(peer.disconnected){try{peer.reconnect()}catch{}schedule(Math.min((ms||2500)*1.5,15000));return}
+  if(!alive)connect()},ms||2500)}
+ function connect(){if(!peer||!peer.open||!stream)return;
+  const my=++gen,oc=call,od=conn;call=conn=null;try{oc?.close()}catch{}try{od?.close()}catch{}
+  alive=false;set('PCに接続中…');
+  const c=peer.call(CAM,stream),d=peer.connect(CAM,{reliable:true});call=c;conn=d;
+  const lost=()=>{if(my!==gen)return;alive=false;set('接続が切れました。再接続します…');schedule(2000)};
+  d.on('open',()=>{if(my!==gen)return;alive=true;beat=Date.now();set('PCに接続しました。撮影中です',true);send({t:'state',vis:document.visibilityState});setTimeout(()=>tune(c.peerConnection),1500)});
+  d.on('data',async m=>{if(my!==gen||!m)return;beat=Date.now();
+   if(m.t==='snap'){try{const cv=document.createElement('canvas');cv.width=sv.videoWidth;cv.height=sv.videoHeight;cv.getContext('2d').drawImage(sv,0,0);
+    const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',.92));send({t:'snap',buf:await b.arrayBuffer()})}catch{send({t:'snap',buf:null})}}});
+  d.on('close',lost);d.on('error',lost);c.on('close',lost);c.on('error',lost);
+  c.on('iceStateChanged',s=>{if(my!==gen)return;if(s==='disconnected')set('電波が不安定です。回復を待っています…');else if(s==='connected'||s==='completed'){if(alive)set('PCに接続しました。撮影中です',true)}});
+  setTimeout(()=>{if(my===gen&&!alive)lost()},15000)}
+ function makePeer(){try{peer?.destroy()}catch{}
+  peer=new window.Peer({config:ICE,pingInterval:4000});
+  peer.on('open',()=>{if(!alive)connect()});
+  peer.on('disconnected',()=>schedule(1000)); // シグナリングだけ再接続。映像の接続はそのまま維持
+  peer.on('error',e=>{if(e.type==='peer-unavailable'){set('PCが見つかりません。PCでAIカメラマンを開いたままにしてください');if(!alive)schedule(4000)}
+   else if(/network|server-error|socket-error|socket-closed/.test(e.type))schedule(3000);
+   else{set('接続エラー: '+e.type);schedule(4000)}})}
+ // 生存確認: 2秒ごとに合図を送り、10秒返事がなければ張り直す
+ setInterval(()=>{if(!started)return;if(alive){send({t:'hb'});if(Date.now()-beat>10000){alive=false;set('応答がないため再接続します…');connect()}}},2000);
  $('sStart').onclick=async()=>{try{await getCam()}catch{set('カメラを使えません。Safariでカメラを許可してください');return}
-  try{wake=await navigator.wakeLock?.request('screen')}catch{}
-  $('sStart').textContent='再接続';
-  if(!peer){try{await loadJS(PJ)}catch{set('接続ライブラリを読み込めませんでした');return}
-   peer=new window.Peer();peer.on('open',connect);
-   peer.on('error',e=>{set(e.type==='peer-unavailable'?'PCが見つかりません。PCでQRコード画面を開いたままにしてください':'接続エラー: '+e.type);retry()});
-   peer.on('disconnected',()=>retry())}else connect()};
+  started=true;keepAwake();$('sStart').textContent='再接続';
+  if(!peer){try{await loadJS(PJ)}catch{set('接続ライブラリを読み込めませんでした');return}makePeer()}else if(peer.open)connect();else schedule(500)};
  $('sFlip').onclick=async()=>{facing=facing==='environment'?'user':'environment';try{await getCam()}catch{}};
- document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&stream){try{wake=await navigator.wakeLock?.request('screen')}catch{}}});
+ document.addEventListener('visibilitychange',()=>{send({t:'state',vis:document.visibilityState});
+  if(document.visibilityState==='visible'&&started){keepAwake();const vt=stream?.getVideoTracks()[0];if(!vt||vt.readyState==='ended')recoverCam();else if(!alive)schedule(300)}});
 }
 
 /* ---- boot ---- */
