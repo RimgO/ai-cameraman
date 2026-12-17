@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AIカメラマン</title>
-<meta name="claude:search" content="イベント会場でPCのWebカメラを使い、AIが笑顔・目線・ピント・動きを見てベストな瞬間に自動でシャッターを切り、盛り上がりは動画でも録画するカメラマンアプリ。笑顔のアップ、集合写真のカウントダウン、盛り上がりの瞬間、会場の雰囲気のインターバル撮影を行い、音声で被写体に声をかける。PCのWebカメラのほか、QRコードでiPhoneをワイヤレスカメラとしてつなぎ、PC画面で撮影できる。暗い画面のビューファインダーと撮影ギャラリーで構成された自動撮影ツール、フォトブース風アプリ。">
+<meta name="claude:search" content="イベント会場でPCのWebカメラを使い、AIが笑顔・目線・ピント・動きを見てベストな瞬間に自動でシャッターを切り、盛り上がりは動画でも録画し、タイムラプス動画も作れるカメラマンアプリ。笑顔のアップ、集合写真のカウントダウン、盛り上がりの瞬間、会場の雰囲気のインターバル撮影を行い、音声で被写体に声をかける。PCのWebカメラのほか、QRコードでiPhoneをワイヤレスカメラとしてつなぎ、PC画面で撮影できる。暗い画面のビューファインダーと撮影ギャラリーで構成された自動撮影ツール、フォトブース風アプリ。">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
 <style>
@@ -36,6 +36,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:20p
 #vid{object-fit:fill}
 #stage.mir #vid{transform:scaleX(-1)}
 #cd{position:absolute;inset:0;display:none;place-items:center;font-size:clamp(90px,18vw,200px);font-weight:900;color:#fff;text-shadow:0 4px 30px #000a}
+#tlT{position:absolute;left:12px;top:52px;padding:4px 10px;border-radius:8px;background:#000a;color:#fff;font-weight:700;font-size:14px}
+#tl.on{background:var(--sup);border-color:var(--sup);color:#0b2a26;font-weight:700}
 #connW{position:absolute;top:12px;right:12px;max-width:min(70%,420px);padding:8px 12px;border-radius:10px;background:var(--acc);color:#fff;font-weight:700;font-size:14px;line-height:1.4}
 #recT{position:absolute;left:12px;top:12px;padding:4px 10px;border-radius:8px;background:#000a;color:#fff;font-weight:700;font-size:15px}
 #recT::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--acc);margin-right:6px;animation:blink 1s infinite}
@@ -75,7 +77,7 @@ body.sender #sender{display:flex}
 <section>
  <div id="stage" class="mir">
   <video id="vid" playsinline muted></video><canvas id="ov"></canvas>
-  <div id="flash"></div><div id="cd"></div><div id="recT" hidden></div><div id="connW" hidden></div>
+  <div id="flash"></div><div id="cd"></div><div id="recT" hidden></div><div id="connW" hidden></div><div id="tlT" hidden></div>
   <div id="msg" hidden></div>
   <div id="empty"><div><b>カメラを起動してください</b><p id="emptyP">PCのWebカメラで撮影します。顔認識モデルは初回に読み込みます。</p>
    <div class="row"><button class="pri" id="start">カメラを起動</button><button id="startIP">iPhoneカメラでつなぐ</button><label><input type="file" id="vf" accept="video/*" hidden><span class="lab" style="text-decoration:underline;cursor:pointer">動画ファイルで試す</span></label></div></div></div>
@@ -84,6 +86,7 @@ body.sender #sender{display:flex}
   <button id="shoot" title="手動シャッター(スペースキー)" aria-label="手動シャッター" disabled></button>
   <button id="auto" class="pri" disabled>自動撮影を開始</button>
   <button id="rec" disabled>録画</button>
+  <button id="tl" disabled>タイムラプス</button>
   <label class="lab"><input type="checkbox" id="recAud" checked> 音声も録音</label>
   <div class="seg" role="group" aria-label="カメラ切り替え"><button id="cPC" aria-pressed="true">PCカメラ</button><button id="cIP" aria-pressed="false">iPhone</button></div>
   <select id="dev" aria-label="カメラ"><option value="">カメラ</option></select>
@@ -127,6 +130,8 @@ aside{display:grid;gap:16px;align-content:start}
   <label for="minp">集合写真の最少人数</label><input type="number" id="minp" min="2" max="10" value="3">
   <label for="intv">雰囲気の記録間隔(秒)</label><input type="number" id="intv" min="10" max="600" value="60">
   <label for="clipLen">盛り上がり動画の長さ(秒)</label><input type="number" id="clipLen" min="3" max="60" value="10">
+  <label for="tlInt">タイムラプスの撮影間隔(秒)</label><input type="number" id="tlInt" min="0.5" max="600" step="0.5" value="3">
+  <label for="tlFps">タイムラプスの再生速度(コマ/秒)</label><select id="tlFps"><option>15</option><option>24</option><option selected>30</option><option>60</option></select>
  </div></div>
 </aside>
 </main>
@@ -174,7 +179,7 @@ const SHOTS=[
  {id:'action',name:'盛り上がり',desc:'乾杯・拍手など動きのある瞬間',on:true},
  {id:'scene',name:'会場の雰囲気',desc:'一定間隔でいちばんクリアな画を記録',on:true},
  {id:'clip',name:'盛り上がり動画',desc:'動きの大きい場面を短い動画で自動録画',on:true}];
-const NAME=Object.fromEntries(SHOTS.map(s=>[s.id,s.name]));NAME.manual='手動';NAME.rec='手動録画';
+const NAME=Object.fromEntries(SHOTS.map(s=>[s.id,s.name]));NAME.manual='手動';NAME.rec='手動録画';NAME.timelapse='タイムラプス';
 const S={src:null,fm:null,ml:'wait',faces:[],busy:false,running:false,last:0,lastScene:0,prev:null,m:{},sc:{},photos:[],said:{},noFace:0,lowSmile:0,base:0,filter:'all',sending:false};
 const v=$('vid'),ov=$('ov'),ctx=ov.getContext('2d'),sm=document.createElement('canvas'),sctx=sm.getContext('2d',{willReadFrequently:true});
 
@@ -185,7 +190,7 @@ $('shots').addEventListener('change',e=>{const s=SHOTS.find(x=>x.id===e.target.d
 const MET=[['faces','人数'],['smile','笑顔'],['eyes','目線'],['sharp','ピント'],['light','明るさ'],['motion','動き'],['best','総合']];
 $('meters').innerHTML=MET.map(([k,l])=>`<div class="m ${k==='best'?'big':''}"><b>${l}</b><div><span id="b_${k}"></span></div><output id="o_${k}">-</output></div>`).join('');
 function setMeter(k,val,txt){$('b_'+k).style.width=Math.round(clamp(val)*100)+'%';$('o_'+k).textContent=txt??Math.round(clamp(val)*100)}
-$('fl').innerHTML=[['all','すべて'],['fav','お気に入り'],['video','動画'],...SHOTS.map(s=>[s.id,s.name]),['manual','手動'],['rec','手動録画']].map(([k,l])=>`<button data-f="${k}" aria-pressed="${k==='all'}">${l}</button>`).join('');
+$('fl').innerHTML=[['all','すべて'],['fav','お気に入り'],['video','動画'],...SHOTS.map(s=>[s.id,s.name]),['manual','手動'],['rec','手動録画'],['timelapse','タイムラプス']].map(([k,l])=>`<button data-f="${k}" aria-pressed="${k==='all'}">${l}</button>`).join('');
 $('fl').addEventListener('click',e=>{const k=e.target.dataset.f;if(!k)return;S.filter=k;[...$('fl').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===k));renderGal()});
 function toast(t){const e=$('toast');e.textContent=t;e.style.opacity=1;clearTimeout(e._t);e._t=setTimeout(()=>e.style.opacity=0,2200)}
 function status(t,on){$('chipT').textContent=t;$('chip').classList.toggle('on',!!on)}
@@ -228,7 +233,7 @@ $('clear').onclick=()=>{if($('clear').dataset.c!=='1'){$('clear').dataset.c='1';
 /* ---- gallery ---- */
 function renderGal(){const list=S.photos.filter(p=>S.filter==='all'||(S.filter==='fav'?p.fav:S.filter==='video'?p.kind==='video':p.type===S.filter));
  $('galT').textContent=`撮影した写真・動画 ${S.photos.length}件`;$('none').style.display=list.length?'none':'block';
- $('grid').innerHTML=list.map(p=>{const d=new Date(p.t);return `<div class="ph" data-id="${p.id}">${p.kind==='video'?`<video src="${p.url}#t=0.1" preload="metadata" muted playsinline></video>`:`<img src="${p.url}" alt="${NAME[p.type]}の写真" loading="lazy">`}<div class="i"><span class="t">${NAME[p.type]}${p.kind==='video'?` · 動画${Math.round(p.dur||0)}秒`:''}</span><span class="s">${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} · 評価${Math.round(p.score*100)}</span></div><div class="a"><button class="fav" aria-pressed="${!!p.fav}" data-a="fav">お気に入り</button><button data-a="save">保存</button><button data-a="del">削除</button></div></div>`}).join('');
+ $('grid').innerHTML=list.map(p=>{const d=new Date(p.t);return `<div class="ph" data-id="${p.id}">${p.kind==='video'?`<video src="${p.url}#t=0.1" preload="metadata" muted playsinline></video>`:`<img src="${p.url}" alt="${NAME[p.type]}の写真" loading="lazy">`}<div class="i"><span class="t">${NAME[p.type]}${p.kind==='video'?` · 動画${(p.dur||0)<10?(p.dur||0).toFixed(1):Math.round(p.dur)}秒`:''}</span><span class="s">${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} · 評価${Math.round(p.score*100)}</span></div><div class="a"><button class="fav" aria-pressed="${!!p.fav}" data-a="fav">お気に入り</button><button data-a="save">保存</button><button data-a="del">削除</button></div></div>`}).join('');
  renderShots()}
 $('grid').addEventListener('click',e=>{const el=e.target.closest('.ph');if(!el)return;const p=S.photos.find(x=>x.id===el.dataset.id);if(!p)return;
  if(e.target.tagName==='IMG'||e.target.tagName==='VIDEO'){const vid=p.kind==='video';$('bigImg').hidden=vid;$('bigVid').hidden=!vid;if(vid){$('bigVid').src=p.url;$('bigVid').play().catch(()=>{})}else $('bigImg').src=p.url;$('big').style.display='grid';return}
@@ -313,7 +318,7 @@ const MOBILE=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)||(navigator.m
 if(MOBILE){$('cPC').textContent='前面カメラ';$('cIP').textContent='背面カメラ';$('dev').hidden=true}
 function fitStage(){if(v.videoWidth){const r=v.videoWidth+'/'+v.videoHeight;if($('stage').style.aspectRatio!==r)$('stage').style.aspectRatio=r}}
 function ready(){v.onloadedmetadata=fitStage;v.onresize=fitStage;fitStage();
- $('empty').style.display='none';$('shoot').disabled=false;$('auto').disabled=false;$('rec').disabled=false;loadML()}
+ $('empty').style.display='none';$('shoot').disabled=false;$('auto').disabled=false;$('rec').disabled=false;$('tl').disabled=false;loadML()}
 async function listDevices(){try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');const cur=S.stream?.getVideoTracks()[0]?.getSettings().deviceId;
  $('dev').innerHTML=ds.map((d,i)=>`<option value="${d.deviceId}" ${d.deviceId===cur?'selected':''}>${(d.label||'カメラ '+(i+1)).replace(/[<>&"]/g,'')}</option>`).join('')}catch{}}
 async function startCam(id,ip){initAudio();recStop();
@@ -376,6 +381,57 @@ async function recStart(kind,dur){if(REC.mr||!S.src)return;
  if(dur)REC.timer=setTimeout(recStop,dur*1000)}
 function recStop(){try{if(REC.mr&&REC.mr.state!=='inactive')REC.mr.stop()}catch{}}
 $('rec').onclick=()=>{initAudio();REC.mr?recStop():recStart('rec',0)};
+
+/* ---- timelapse ---- */
+const MUX='https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.js';
+const TL={on:false,frames:[],timer:null,W:0,H:0,start:0,busy:false,cv:document.createElement('canvas')};
+function tlUI(extra){const n=TL.frames.length,fps=+$('tlFps').value||30,sec=n/fps,el=Math.floor((Date.now()-TL.start)/1000);
+ $('tl').classList.toggle('on',TL.on);$('tl').textContent=TL.busy?'動画を作成中…':TL.on?'タイムラプス停止':'タイムラプス';$('tl').disabled=TL.busy||!S.src;
+ $('tlT').hidden=!TL.on&&!TL.busy;
+ $('tlT').textContent=extra||`タイムラプス ${n}コマ · 経過${pad(Math.floor(el/3600))}:${pad(Math.floor(el/60)%60)}:${pad(el%60)} · 再生${sec.toFixed(1)}秒`}
+function tlGrab(){if(!v.videoWidth||v.readyState<2)return;
+ if(!TL.W){const k=Math.min(1,1920/Math.max(v.videoWidth,v.videoHeight));TL.W=Math.round(v.videoWidth*k/2)*2;TL.H=Math.round(v.videoHeight*k/2)*2;TL.cv.width=TL.W;TL.cv.height=TL.H}
+ const c=TL.cv.getContext('2d'),vw=v.videoWidth,vh=v.videoHeight,k=Math.max(TL.W/vw,TL.H/vh),dw=vw*k,dh=vh*k;
+ c.fillStyle='#000';c.fillRect(0,0,TL.W,TL.H);c.drawImage(v,(TL.W-dw)/2,(TL.H-dh)/2,dw,dh);
+ TL.cv.toBlob(b=>{if(b&&TL.on){TL.frames.push(b);tlUI()}},'image/jpeg',.85)}
+function tlStart(){if(TL.on||TL.busy||!S.src)return;TL.on=true;TL.frames=[];TL.W=TL.H=0;TL.start=Date.now();
+ const iv=Math.max(.5,+$('tlInt').value||3)*1000;tlGrab();TL.timer=setInterval(tlGrab,iv);tlUI();
+ toast(`タイムラプス開始(${iv/1000}秒ごとに1コマ)`)}
+async function tlStop(){if(!TL.on)return;TL.on=false;clearInterval(TL.timer);
+ const frames=TL.frames;TL.frames=[];if(frames.length<2){tlUI();toast('コマ数が足りないため保存しませんでした');return}
+ TL.busy=true;tlUI('動画を作成中…');const fps=+$('tlFps').value||30,t0=TL.start;
+ let blob=null,ext='mp4';
+ try{blob=await tlEncodeWebCodecs(frames,fps)}catch(e){blob=null}
+ if(!blob){try{const r=await tlEncodeRecorder(frames,fps);blob=r.blob;ext=r.ext}catch{blob=null}}
+ TL.busy=false;tlUI();$('tlT').hidden=true;
+ if(!blob){toast('タイムラプス動画を作成できませんでした');return}
+ addPhoto({blob,type:'timelapse',kind:'video',score:.5,t:t0,dur:frames.length/fps,ext,frames:frames.length});
+ toast(`タイムラプスを保存しました(${frames.length}コマ・${(frames.length/fps).toFixed(1)}秒)`)}
+// 速い方法: WebCodecsでH.264に直接エンコードしてMP4にまとめる(実時間を待たない)
+async function tlEncodeWebCodecs(frames,fps){
+ if(!window.VideoEncoder||!window.VideoFrame)return null;await loadJS(MUX);const M=window.Mp4Muxer;if(!M)return null;
+ const W=TL.W,H=TL.H;let cfg=null;
+ for(const codec of['avc1.640028','avc1.4d0028','avc1.42e028']){const c={codec,width:W,height:H,bitrate:Math.round(W*H*fps*.12),framerate:fps};try{if((await VideoEncoder.isConfigSupported(c)).supported){cfg=c;break}}catch{}}
+ if(!cfg)return null;
+ const muxer=new M.Muxer({target:new M.ArrayBufferTarget(),video:{codec:'avc',width:W,height:H,frameRate:fps},fastStart:'in-memory'});
+ let err=null;const enc=new VideoEncoder({output:(ch,meta)=>muxer.addVideoChunk(ch,meta),error:e=>err=e});enc.configure(cfg);
+ const cv=document.createElement('canvas');cv.width=W;cv.height=H;const cx=cv.getContext('2d');
+ for(let i=0;i<frames.length;i++){if(err)throw err;const bmp=await createImageBitmap(frames[i]);cx.drawImage(bmp,0,0,W,H);bmp.close();
+  const vf=new VideoFrame(cv,{timestamp:Math.round(i*1e6/fps),duration:Math.round(1e6/fps)});enc.encode(vf,{keyFrame:i%(fps*2)===0});vf.close();
+  if(enc.encodeQueueSize>8)await new Promise(r=>enc.addEventListener('dequeue',r,{once:true}));
+  if(i%10===0)tlUI(`動画を作成中… ${Math.round(i/frames.length*100)}%`)}
+ await enc.flush();if(err)throw err;enc.close();muxer.finalize();return new Blob([muxer.target.buffer],{type:'video/mp4'})}
+// 予備: キャンバスを再生速度で流して録画(作成に再生時間ぶんかかる)
+async function tlEncodeRecorder(frames,fps){const cv=document.createElement('canvas');cv.width=TL.W;cv.height=TL.H;const cx=cv.getContext('2d');
+ const mime=recMime(),st=cv.captureStream(fps),mr=new MediaRecorder(st,mime?{mimeType:mime,videoBitsPerSecond:8e6}:{}),ch=[];
+ mr.ondataavailable=e=>{if(e.data.size)ch.push(e.data)};const done=new Promise(r=>mr.onstop=r);mr.start(500);
+ const t0=performance.now();
+ for(let i=0;i<frames.length;i++){const bmp=await createImageBitmap(frames[i]);cx.drawImage(bmp,0,0,TL.W,TL.H);bmp.close();
+  if(i%10===0)tlUI(`動画を作成中… ${Math.round(i/frames.length*100)}%(このタブを表示したままにしてください)`);
+  const wait=t0+(i+1)*1000/fps-performance.now();if(wait>0)await sleep(wait)}
+ mr.stop();await done;const type=(mr.mimeType||mime||'video/webm').split(';')[0];return{blob:new Blob(ch,{type}),ext:type.includes('mp4')?'mp4':'webm'}}
+$('tl').onclick=()=>{initAudio();TL.on?tlStop():tlStart()};
+addEventListener('beforeunload',e=>{if(TL.on||TL.busy||REC.mr){e.preventDefault();e.returnValue=''}});
 
 /* ---- iPhone as wireless camera (WebRTC via PeerJS) ---- */
 const PJ='https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',QRJ='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
