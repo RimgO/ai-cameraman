@@ -145,11 +145,11 @@ aside{display:grid;gap:16px;align-content:start}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
 .ph{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .ph img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;cursor:zoom-in}
-.ph .i{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:8px 10px 0;font-size:13px}
+.ph .i{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:2px 8px;padding:8px 10px 0;font-size:13px}
 .ph .t{font-weight:700}
 .ph .s{color:var(--mute)}
 .ph .a{display:flex;gap:6px;padding:8px 10px 10px}
-.ph .a button{min-height:36px;padding:0 10px;font-size:13px;flex:1}
+.ph .a button{min-height:36px;padding:0 6px;font-size:13px;flex:1;white-space:nowrap}
 .ph .fav[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
 #none{color:var(--mute);padding:30px 0}
 #big{position:fixed;inset:0;background:#000e;display:none;place-items:center;padding:16px;z-index:9}
